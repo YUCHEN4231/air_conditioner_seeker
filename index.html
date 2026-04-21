@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>涼爽地圖 ❄️</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0a192f" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="涼爽地圖" />
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg:        #0a192f;
+      --surface:   #112240;
+      --surface2:  #1d3461;
+      --accent:    #64ffda;
+      --accent2:   #00b4d8;
+      --text:      #ccd6f6;
+      --text-dim:  #8892b0;
+      --danger:    #ff6b6b;
+      --warm:      #ffd166;
+      --radius:    14px;
+      --shadow:    0 8px 32px rgba(0,0,0,0.5);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid rgba(100,255,218,.12);
+      z-index: 1000;
+      flex-shrink: 0;
+    }
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 900;
+      font-size: 1.1rem;
+      letter-spacing: .5px;
+      color: var(--accent);
+    }
+    .logo .snowflake { font-size: 1.4rem; animation: spin 6s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .locate-btn {
+      background: var(--accent);
+      color: var(--bg);
+      border: none;
+      border-radius: 50px;
+      padding: 8px 16px;
+      font-family: 'Noto Sans TC', sans-serif;
+      font-weight: 700;
+      font-size: .85rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform .15s, box-shadow .15s;
+    }
+    .locate-btn:hover { transform: scale(1.04); box-shadow: 0 0 16px rgba(100,255,218,.4); }
+
+    /* ── Filter bar ── */
+    .filter-bar {
+      display: flex;
+      gap: 8px;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid rgba(100,255,218,.08);
+      overflow-x: auto;
+      flex-shrink: 0;
+      scrollbar-width: none;
+    }
+    .filter-bar::-webkit-scrollbar { display: none; }
+    .filter-btn {
+      white-space: nowrap;
+      padding: 6px 14px;
+      border-radius: 50px;
+      border: 1.5px solid var(--surface2);
+      background: transparent;
+      color: var(--text-dim);
+      font-family: 'Noto Sans TC', sans-serif;
+      font-size: .82rem;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .filter-btn.active, .filter-btn:hover {
+      background: var(--accent);
+      color: var(--bg);
+      border-color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* ── Map ── */
+    #map {
+      flex: 1;
+      width: 100%;
+      z-index: 1;
+    }
+
+    /* Override Leaflet popup */
+    .leaflet-popup-content-wrapper {
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      border-radius: var(--radius) !important;
+      box-shadow: var(--shadow) !important;
+      border: 1px solid rgba(100,255,218,.15) !important;
+      padding: 0 !important;
+    }
+    .leaflet-popup-content { margin: 0 !important; width: auto !important; }
+    .leaflet-popup-tip { background: var(--surface) !important; }
+    .leaflet-popup-close-button { color: var(--text-dim) !important; font-size: 18px !important; top: 10px !important; right: 12px !important; }
+
+    .popup-card { padding: 16px 20px; min-width: 200px; max-width: 260px; }
+    .popup-type-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .5px;
+      padding: 3px 10px;
+      border-radius: 50px;
+      background: rgba(100,255,218,.12);
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+    .popup-name { font-size: 1.05rem; font-weight: 900; margin-bottom: 6px; color: #fff; }
+    .popup-coolness { display: flex; gap: 3px; margin-bottom: 8px; }
+    .popup-comment { font-size: .82rem; color: var(--text-dim); line-height: 1.5; }
+
+    /* ── FAB (Add button) ── */
+    #fab {
+      position: fixed;
+      bottom: 28px;
+      right: 20px;
+      z-index: 999;
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      background: var(--accent);
+      color: var(--bg);
+      font-size: 1.6rem;
+      border: none;
+      cursor: pointer;
+      box-shadow: 0 4px 24px rgba(100,255,218,.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform .2s, box-shadow .2s;
+    }
+    #fab:hover { transform: scale(1.1) rotate(90deg); box-shadow: 0 6px 32px rgba(100,255,218,.7); }
+    #fab.active { transform: rotate(45deg); background: var(--danger); box-shadow: 0 4px 24px rgba(255,107,107,.5); }
+
+    /* ── Add mode banner ── */
+    #add-mode-banner {
+      display: none;
+      position: fixed;
+      bottom: 100px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--surface2);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: .88rem;
+      padding: 10px 20px;
+      border-radius: 50px;
+      border: 1.5px solid var(--accent);
+      z-index: 998;
+      white-space: nowrap;
+      animation: fadeUp .3s ease;
+    }
+    @keyframes fadeUp { from { opacity:0; transform: translateX(-50%) translateY(10px); } }
+
+    /* ── Modal ── */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.7);
+      z-index: 2000;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .modal-overlay.open { display: flex; animation: fadeIn .2s ease; }
+    @keyframes fadeIn { from { opacity: 0; } }
+
+    .modal {
+      background: var(--surface);
+      border-radius: 20px 20px 0 0;
+      padding: 24px 20px 40px;
+      width: 100%;
+      max-width: 480px;
+      animation: slideUp .3s ease;
+      border-top: 2px solid var(--accent);
+    }
+    @keyframes slideUp { from { transform: translateY(100%); } }
+
+    .modal h2 {
+      font-size: 1.1rem;
+      font-weight: 900;
+      color: var(--accent);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .form-group { margin-bottom: 14px; }
+    .form-group label {
+      display: block;
+      font-size: .78rem;
+      font-weight: 700;
+      color: var(--text-dim);
+      letter-spacing: .5px;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+    }
+    .form-group input,
+    .form-group select,
+    .form-group textarea {
+      width: 100%;
+      background: var(--surface2);
+      border: 1.5px solid rgba(100,255,218,.15);
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-family: 'Noto Sans TC', sans-serif;
+      font-size: .9rem;
+      outline: none;
+      transition: border-color .2s;
+    }
+    .form-group input:focus,
+    .form-group select:focus,
+    .form-group textarea:focus { border-color: var(--accent); }
+    .form-group textarea { resize: vertical; min-height: 70px; }
+    .form-group select option { background: var(--surface); }
+
+    .coolness-selector { display: flex; gap: 8px; }
+    .coolness-selector button {
+      flex: 1;
+      padding: 8px 0;
+      border-radius: 10px;
+      border: 1.5px solid var(--surface2);
+      background: transparent;
+      color: var(--text-dim);
+      font-size: 1rem;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .coolness-selector button.selected {
+      background: rgba(100,255,218,.15);
+      border-color: var(--accent);
+      color: #fff;
+    }
+
+    .coords-display {
+      font-family: 'Space Mono', monospace;
+      font-size: .75rem;
+      color: var(--accent2);
+      padding: 8px 12px;
+      background: rgba(0,180,216,.08);
+      border-radius: 8px;
+      letter-spacing: .5px;
+    }
+
+    .modal-actions { display: flex; gap: 10px; margin-top: 18px; }
+    .btn-cancel {
+      flex: 1;
+      padding: 12px;
+      border-radius: 10px;
+      background: transparent;
+      border: 1.5px solid var(--surface2);
+      color: var(--text-dim);
+      font-family: 'Noto Sans TC', sans-serif;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-save {
+      flex: 2;
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--accent);
+      border: none;
+      color: var(--bg);
+      font-family: 'Noto Sans TC', sans-serif;
+      font-weight: 900;
+      cursor: pointer;
+      transition: transform .15s;
+    }
+    .btn-save:hover { transform: scale(1.02); }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed;
+      bottom: 110px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface2);
+      color: var(--text);
+      padding: 10px 20px;
+      border-radius: 50px;
+      font-size: .88rem;
+      font-weight: 700;
+      opacity: 0;
+      transition: all .3s;
+      z-index: 3000;
+      pointer-events: none;
+      border: 1px solid rgba(100,255,218,.2);
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ── Count badge ── */
+    .count-badge {
+      position: fixed;
+      top: 70px;
+      left: 16px;
+      background: var(--surface);
+      border: 1px solid rgba(100,255,218,.2);
+      color: var(--text-dim);
+      font-size: .75rem;
+      padding: 4px 12px;
+      border-radius: 50px;
+      z-index: 900;
+      font-family: 'Space Mono', monospace;
+    }
+    .count-badge span { color: var(--accent); font-weight: 700; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <span class="snowflake">❄️</span>
+    涼爽地圖
+  </div>
+  <button class="locate-btn" id="locateBtn">
+    📍 定位我
+  </button>
+</header>
+
+<div class="filter-bar" id="filterBar">
+  <button class="filter-btn active" data-type="all">🌐 全部</button>
+  <button class="filter-btn" data-type="convenience_store">🏪 超商</button>
+  <button class="filter-btn" data-type="mall">🏬 百貨</button>
+  <button class="filter-btn" data-type="cafe">☕ 咖啡廳</button>
+  <button class="filter-btn" data-type="library">📚 圖書館</button>
+  <button class="filter-btn" data-type="restaurant">🍜 餐廳</button>
+  <button class="filter-btn" data-type="other">📌 其他</button>
+</div>
+
+<div id="map"></div>
+
+<div class="count-badge" id="countBadge">顯示 <span id="countNum">0</span> 個涼爽點</div>
+
+<!-- FAB -->
+<button id="fab" title="新增涼爽點">＋</button>
+<div id="add-mode-banner">👆 點選地圖上的位置來新增涼爽點</div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <h2>❄️ 新增涼爽點</h2>
+
+    <div class="form-group">
+      <label>地點名稱</label>
+      <input type="text" id="inputName" placeholder="例：全家便利商店 中山店" />
+    </div>
+
+    <div class="form-group">
+      <label>類型</label>
+      <select id="inputType">
+        <option value="convenience_store">🏪 超商</option>
+        <option value="mall">🏬 百貨/購物中心</option>
+        <option value="cafe">☕ 咖啡廳</option>
+        <option value="library">📚 圖書館</option>
+        <option value="restaurant">🍜 餐廳</option>
+        <option value="other">📌 其他</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label>冷氣強度</label>
+      <div class="coolness-selector" id="coolnessSelector">
+        <button data-val="1">🥵 微涼</button>
+        <button data-val="2">😊 涼爽</button>
+        <button data-val="3">🧊 超冷</button>
+        <button data-val="4" class="selected">❄️ 極凍</button>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label>備註</label>
+      <textarea id="inputComment" placeholder="例：冷氣很強，有插座，可以久坐..."></textarea>
+    </div>
+
+    <div class="form-group">
+      <label>座標</label>
+      <div class="coords-display" id="coordsDisplay">尚未選擇位置</div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-cancel" id="cancelBtn">取消</button>
+      <button class="btn-save" id="saveBtn">💾 儲存</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<!-- Firebase v9 compat SDK -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<script>
+// ════════════════════════════════════════════════
+//  🔥 FIREBASE CONFIG
+//  ⚠️  把下方的設定換成你在 Firebase Console 拿到的
+// ════════════════════════════════════════════════
+const firebaseConfig = {
+  apiKey:            "YOUR_API_KEY",
+  authDomain:        "YOUR_PROJECT.firebaseapp.com",
+  projectId:         "YOUR_PROJECT_ID",
+  storageBucket:     "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId:             "YOUR_APP_ID"
+};
+
+// ── 判斷是否已設定 Firebase ──
+const isFirebaseConfigured = !firebaseConfig.apiKey.startsWith("YOUR_");
+
+let db = null;
+const DEMO_SPOTS = [
+  { id: "demo1", name: "全家便利商店 示範店", type: "convenience_store", lat: 25.033, lng: 121.565, coolness: 4, comment: "冷氣超強，24小時都很涼！" },
+  { id: "demo2", name: "台北101購物中心", type: "mall", lat: 25.033964, lng: 121.564468, coolness: 4, comment: "整棟都很涼，逛街首選" },
+  { id: "demo3", name: "路易莎咖啡 信義店", type: "cafe", lat: 25.035, lng: 121.567, coolness: 3, comment: "有插座，可以坐很久，冷氣適中" },
+  { id: "demo4", name: "台北市立圖書館", type: "library", lat: 25.038, lng: 121.560, coolness: 4, comment: "免費、安靜、超冷，學生聖地" },
+  { id: "demo5", name: "麥當勞 南京店", type: "restaurant", lat: 25.041, lng: 121.558, coolness: 2, comment: "冷氣普通，但可以帶點時間坐" },
+];
+
+if (isFirebaseConfigured) {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+}
+
+// ════════════════════════════════════════════════
+//  🗺️ MAP INIT
+// ════════════════════════════════════════════════
+const map = L.map('map', { zoomControl: false }).setView([25.033, 121.565], 14);
+
+// 暗色地圖圖層
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '©OpenStreetMap ©CARTO',
+  subdomains: 'abcd',
+  maxZoom: 20
+}).addTo(map);
+
+// 右下角縮放
+L.control.zoom({ position: 'bottomleft' }).addTo(map);
+
+// ── 自訂 Marker 圖示 ──
+const typeConfig = {
+  convenience_store: { icon: '🏪', color: '#64ffda' },
+  mall:              { icon: '🏬', color: '#00b4d8' },
+  cafe:              { icon: '☕', color: '#ffd166' },
+  library:           { icon: '📚', color: '#a8edea' },
+  restaurant:        { icon: '🍜', color: '#ff9a9e' },
+  other:             { icon: '📌', color: '#ccd6f6' },
+};
+
+function createIcon(type, coolness) {
+  const cfg = typeConfig[type] || typeConfig.other;
+  const size = 28 + coolness * 3;
+  const html = `
+    <div style="
+      width:${size}px;height:${size}px;
+      border-radius:50% 50% 50% 0;
+      transform:rotate(-45deg);
+      background:${cfg.color};
+      display:flex;align-items:center;justify-content:center;
+      box-shadow:0 3px 12px rgba(0,0,0,.5);
+      border:2px solid rgba(255,255,255,.3);
+    ">
+      <span style="transform:rotate(45deg);font-size:${Math.floor(size*0.5)}px">${cfg.icon}</span>
+    </div>`;
+  return L.divIcon({ html, className: '', iconSize: [size, size], iconAnchor: [size/2, size] });
+}
+
+// ── 冷氣強度星星 ──
+function coolnessStars(n) {
+  const labels = ['', '🌡️ 微涼', '😊 涼爽', '🧊 超冷', '❄️ 極凍'];
+  const colors  = ['', '#ffd166', '#64ffda', '#00b4d8', '#a8edea'];
+  return `<span style="color:${colors[n] || '#ccd6f6'};font-weight:700">${labels[n] || '未知'}</span>`;
+}
+
+const typeLabel = {
+  convenience_store: '超商', mall: '百貨', cafe: '咖啡廳',
+  library: '圖書館', restaurant: '餐廳', other: '其他',
+};
+
+function buildPopup(spot) {
+  const cfg = typeConfig[spot.type] || typeConfig.other;
+  return `
+    <div class="popup-card">
+      <div class="popup-type-badge">${cfg.icon} ${typeLabel[spot.type] || '其他'}</div>
+      <div class="popup-name">${spot.name}</div>
+      <div class="popup-coolness">${coolnessStars(spot.coolness)}</div>
+      ${spot.comment ? `<div class="popup-comment">💬 ${spot.comment}</div>` : ''}
+    </div>`;
+}
+
+// ════════════════════════════════════════════════
+//  📍 MARKERS 管理
+// ════════════════════════════════════════════════
+let allSpots   = [];
+let allMarkers = [];
+let currentFilter = 'all';
+
+function renderMarkers() {
+  allMarkers.forEach(m => map.removeLayer(m));
+  allMarkers = [];
+  const filtered = currentFilter === 'all'
+    ? allSpots
+    : allSpots.filter(s => s.type === currentFilter);
+  filtered.forEach(spot => {
+    const marker = L.marker([spot.lat, spot.lng], { icon: createIcon(spot.type, spot.coolness) })
+      .addTo(map)
+      .bindPopup(buildPopup(spot), { maxWidth: 280 });
+    allMarkers.push(marker);
+  });
+  document.getElementById('countNum').textContent = filtered.length;
+}
+
+function loadSpots() {
+  if (!isFirebaseConfigured) {
+    allSpots = [...DEMO_SPOTS];
+    renderMarkers();
+    showToast('📋 示範模式：設定 Firebase 後可儲存真實資料');
+    return;
+  }
+  db.collection('aircon_spots').onSnapshot(snapshot => {
+    allSpots = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+    renderMarkers();
+  });
+}
+
+// ════════════════════════════════════════════════
+//  🔍 FILTER
+// ════════════════════════════════════════════════
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentFilter = btn.dataset.type;
+    renderMarkers();
+  });
+});
+
+// ════════════════════════════════════════════════
+//  📍 GEOLOCATION
+// ════════════════════════════════════════════════
+let userMarker = null;
+
+function locateUser() {
+  if (!navigator.geolocation) return showToast('❌ 瀏覽器不支援定位');
+  showToast('🔍 定位中...');
+  navigator.geolocation.getCurrentPosition(pos => {
+    const { latitude: lat, longitude: lng } = pos.coords;
+    map.flyTo([lat, lng], 16, { duration: 1.5 });
+    if (userMarker) map.removeLayer(userMarker);
+    const pulseIcon = L.divIcon({
+      html: `<div style="
+        width:20px;height:20px;border-radius:50%;
+        background:#64ffda;
+        box-shadow:0 0 0 6px rgba(100,255,218,.3);
+        animation:pulse 1.5s ease-in-out infinite;
+      "></div>
+      <style>@keyframes pulse{0%,100%{box-shadow:0 0 0 4px rgba(100,255,218,.3)}50%{box-shadow:0 0 0 12px rgba(100,255,218,.1)}}</style>`,
+      className: '', iconSize: [20, 20], iconAnchor: [10, 10]
+    });
+    userMarker = L.marker([lat, lng], { icon: pulseIcon }).addTo(map)
+      .bindPopup('📍 你在這裡！').openPopup();
+    showToast('✅ 定位成功！');
+  }, () => showToast('❌ 定位失敗，請允許位置存取'));
+}
+
+document.getElementById('locateBtn').addEventListener('click', locateUser);
+
+// ════════════════════════════════════════════════
+//  ➕ ADD MODE
+// ════════════════════════════════════════════════
+let addMode    = false;
+let pendingLat = null;
+let pendingLng = null;
+let selectedCoolness = 4;
+
+const fab          = document.getElementById('fab');
+const banner       = document.getElementById('add-mode-banner');
+const modalOverlay = document.getElementById('modalOverlay');
+
+fab.addEventListener('click', () => {
+  addMode = !addMode;
+  fab.classList.toggle('active', addMode);
+  banner.style.display = addMode ? 'block' : 'none';
+  if (!addMode) closeModal();
+});
+
+map.on('click', e => {
+  if (!addMode) return;
+  pendingLat = +e.latlng.lat.toFixed(6);
+  pendingLng = +e.latlng.lng.toFixed(6);
+  document.getElementById('coordsDisplay').textContent =
+    `📍 ${pendingLat}, ${pendingLng}`;
+  openModal();
+});
+
+function openModal() {
+  modalOverlay.classList.add('open');
+  document.getElementById('inputName').focus();
+}
+function closeModal() {
+  modalOverlay.classList.remove('open');
+  pendingLat = pendingLng = null;
+  document.getElementById('coordsDisplay').textContent = '尚未選擇位置';
+  document.getElementById('inputName').value = '';
+  document.getElementById('inputComment').value = '';
+}
+
+document.getElementById('cancelBtn').addEventListener('click', closeModal);
+modalOverlay.addEventListener('click', e => { if (e.target === modalOverlay) closeModal(); });
+
+// Coolness selector
+document.querySelectorAll('#coolnessSelector button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#coolnessSelector button').forEach(b => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    selectedCoolness = parseInt(btn.dataset.val);
+  });
+});
+
+// Save
+document.getElementById('saveBtn').addEventListener('click', async () => {
+  const name    = document.getElementById('inputName').value.trim();
+  const type    = document.getElementById('inputType').value;
+  const comment = document.getElementById('inputComment').value.trim();
+
+  if (!name) return showToast('❌ 請輸入地點名稱');
+  if (!pendingLat) return showToast('❌ 請先在地圖上點選位置');
+
+  const newSpot = {
+    name, type, comment,
+    lat: pendingLat, lng: pendingLng,
+    coolness: selectedCoolness,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (!isFirebaseConfigured) {
+    // Demo mode: add locally
+    newSpot.id = 'local_' + Date.now();
+    allSpots.push(newSpot);
+    renderMarkers();
+    closeModal();
+    addMode = false;
+    fab.classList.remove('active');
+    banner.style.display = 'none';
+    showToast('✅ 已加入（示範模式，重整後消失）');
+    return;
+  }
+
+  try {
+    await db.collection('aircon_spots').add(newSpot);
+    closeModal();
+    addMode = false;
+    fab.classList.remove('active');
+    banner.style.display = 'none';
+    showToast('✅ 成功新增涼爽點！');
+  } catch (err) {
+    console.error(err);
+    showToast('❌ 儲存失敗，請檢查 Firebase 設定');
+  }
+});
+
+// ════════════════════════════════════════════════
+//  🍞 TOAST
+// ════════════════════════════════════════════════
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+}
+
+// ── Init ──
+locateUser();
+loadSpots();
+</script>
+
+</body>
+</html>
